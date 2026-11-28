@@ -152,30 +152,16 @@ jobs:
         with:
           path: prebuilt-natives
 
-      - name: Verify tag and determine release type
-        id: release_metadata
+      - name: Verify the tag
+        if: github.event_name == 'push'
         shell: bash
+        run: test "${GITHUB_REF_NAME}" = "v$(sed -n 's/^luau.artifactVersion=//p' gradle.properties)"
+
+      - name: Read the release metadata
+        id: release_metadata
         run: |
-          project_version="$(sed -n 's/^luau.artifactVersion=//p' gradle.properties)"
-          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
-            test "${GITHUB_REF_NAME}" = "v${project_version}"
-          fi
-
-          if ! [[ "${project_version}" =~ ^(0|[1-9][0-9]*)\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
-            echo "Unsupported version format: ${project_version}" >&2
-            exit 1
-          fi
-
-          if [[ "${BASH_REMATCH[1]}" = "0" || "${project_version}" = *-* ]]; then
-            version_type=beta
-          else
-            version_type=release
-          fi
-
-          {
-            echo "version=${project_version}"
-            echo "version_type=${version_type}"
-          } >> "${GITHUB_OUTPUT}"
+          ./gradlew --quiet writeReleaseMetadata
+          cat build/release/outputs.properties >> "${GITHUB_OUTPUT}"
 
       - name: Build universal release JAR
         run: ./gradlew :mod:verifyUniversalJar :core:sourcesJar :core:javadocJar -PprebuiltNativesDir=prebuilt-natives
@@ -205,7 +191,7 @@ jobs:
             forge
             neoforge
 
-          github-generate-changelog: true
+          changelog-file: ${{ steps.release_metadata.outputs.changelog_file }}
           github-prerelease: ${{ steps.release_metadata.outputs.version_type != 'release' }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           github-files: |
@@ -244,11 +230,9 @@ jobs:
         with:
           path: prebuilt-natives
 
-      - name: Verify tag
+      - name: Verify the tag
         shell: bash
-        run: |
-          project_version="$(sed -n 's/^luau.artifactVersion=//p' gradle.properties)"
-          test "${GITHUB_REF_NAME}" = "v${project_version}"
+        run: test "${GITHUB_REF_NAME}" = "v$(sed -n 's/^luau.artifactVersion=//p' gradle.properties)"
 
       - name: Publish to Maven Central
         env:

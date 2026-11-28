@@ -122,6 +122,8 @@ tasks.check {
 
 val coreJar = project(":core").tasks.named<Jar>("jar")
 val coreUniversalJar = project(":core").tasks.named<Jar>("universalJar")
+val coreSourcesJar = project(":core").tasks.named<Jar>("sourcesJar")
+val coreJavadocJar = project(":core").tasks.named<Jar>("javadocJar")
 val coreVerifyUniversalJar = project(":core").tasks.named("verifyUniversalJar")
 
 tasks.jar {
@@ -169,6 +171,41 @@ val universalJar by tasks.registering(Jar::class) {
             "Luau-Commit" to luauCommit,
             "Luau-JNI-ABI-Version" to jniAbiVersion,
         )
+    }
+}
+
+/**
+ * The library's sources, repackaged under the mod's name. Nothing is generated here: the files come
+ * from the core JAR, so a reader gets the sources of exactly the classes the universal JAR carries.
+ * The base name and the version come from `base.archivesName` and the project version, like
+ * [universalJar], so the files of one release share their prefix.
+ */
+val sourcesJar by tasks.registering(Jar::class) {
+    group = "build"
+    description = "Packages the library sources under the mod's artifact name."
+    dependsOn(coreSourcesJar)
+    archiveClassifier = "universal-sources"
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+
+    from(coreSourcesJar.flatMap { it.archiveFile }.map { zipTree(it) }) {
+        exclude("META-INF/MANIFEST.MF")
+    }
+}
+
+/**
+ * The library's documentation, repackaged under the mod's name. Javadoc is not run again: the core
+ * task builds it with -Xdoclint:all -Werror, and its output is the documentation of the classes the
+ * universal JAR carries.
+ */
+val javadocJar by tasks.registering(Jar::class) {
+    group = "build"
+    description = "Packages the library documentation under the mod's artifact name."
+    dependsOn(coreJavadocJar)
+    archiveClassifier = "universal-javadoc"
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+
+    from(coreJavadocJar.flatMap { it.archiveFile }.map { zipTree(it) }) {
+        exclude("META-INF/MANIFEST.MF")
     }
 }
 

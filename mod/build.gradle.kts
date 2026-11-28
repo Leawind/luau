@@ -1,10 +1,12 @@
 import java.util.Properties
 import java.util.zip.ZipFile
+import net.darkhax.curseforgegradle.TaskPublishCurseForge
 import org.gradle.api.file.DuplicatesStrategy
 
 plugins {
     `java-library`
     id("com.modrinth.minotaur") version "2.10.0"
+    id("net.darkhax.curseforgegradle") version "1.3.33"
 }
 
 // The mod is the library's packaging and is released from the same tag, so it takes the
@@ -279,6 +281,10 @@ val publishDebugMode = providers.gradleProperty("publishDebugMode")
     .map { it.toBoolean() }
     .orElse(false)
 
+// The CurseForge upload parses the project id while the task is configured, so it cannot be left to
+// the task itself.
+val curseforgeProjectId = providers.gradleProperty("mod.curseforgeProjectId").get()
+
 /** Fails a publishing task with a message that names the token it needs, before it uploads. */
 fun Task.requireToken(variable: String) {
     val token = providers.environmentVariable(variable)
@@ -321,6 +327,40 @@ tasks.named("modrinth") {
     // uploaded before the packaged JAR has been verified.
     dependsOn(writeReleaseMetadata, sourcesJar, javadocJar, verifyUniversalJar)
     requireToken("MODRINTH_TOKEN")
+}
+
+/**
+ * The CurseForge release. The attached jars carry no versions of their own: CurseForge takes them
+ * from the file they are attached to, so only the universal JAR names them.
+ */
+val publishCurseForge by tasks.registering(TaskPublishCurseForge::class) {
+    group = "publishing"
+    description = "Publishes the universal JAR and its attached jars to CurseForge."
+    // Nothing is uploaded before the packaged JAR has been verified.
+    dependsOn(writeReleaseMetadata, verifyUniversalJar)
+
+    // Resolved while the task runs, so a build that does not publish needs no token.
+    apiToken = providers.environmentVariable("CURSEFORGE_TOKEN")
+    debugMode = publishDebugMode.get()
+    // Neither Loom nor ForgeGradle is applied here, so detection would only add guesses to the
+    // explicit lists below.
+    disableVersionDetection()
+
+    val artifact = upload(curseforgeProjectId, universalJar)
+    // The changelog and the release type are read while the task runs, like the token.
+    artifact.changelog = releaseChangelogText
+    artifact.changelogType = "markdown"
+    artifact.releaseType = releaseType
+    artifact.addModLoader("Fabric", "Forge", "NeoForge")
+    artifact.addGameVersion(*minecraftVersions.toTypedArray())
+    // A library mod belongs on both sides, which CurseForge records as part of the game versions.
+    artifact.addEnvironment("Client", "Server")
+    // Both attached files are validated for a game version, and the API takes theirs from the file
+    // they are attached to, so they carry a copy of the parent's list.
+    artifact.withAdditionalFile(sourcesJar).gameVersions.addAll(artifact.gameVersions)
+    artifact.withAdditionalFile(javadocJar).gameVersions.addAll(artifact.gameVersions)
+
+    requireToken("CURSEFORGE_TOKEN")
 }
 
 // The core module resolves the prebuilt natives directory; its presence decides whether this

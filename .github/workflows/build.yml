@@ -1,15 +1,8 @@
 name: Build
 
+# Never triggered by a push: a full five-platform run is reserved for the moment it is asked for.
 on:
-  push:
-    branches: [main]
-    # Documentation and repository metadata cannot break a build, and the matrix costs a full
-    # five-platform run, so these do not trigger it.
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - ".github/dependabot.yml"
-      - ".git-blame-ignore-revs"
+  workflow_dispatch:
   pull_request:
     branches: [main]
     paths-ignore:

@@ -158,54 +158,31 @@ jobs:
         run: test "${GITHUB_REF_NAME}" = "v$(sed -n 's/^luau.artifactVersion=//p' gradle.properties)"
 
       - name: Read the release metadata
-        id: release_metadata
-        run: |
-          ./gradlew --quiet writeReleaseMetadata
-          cat build/release/outputs.properties >> "${GITHUB_OUTPUT}"
+        run: ./gradlew --quiet writeReleaseMetadata
 
       - name: Build universal release JAR
-        run: ./gradlew :mod:verifyUniversalJar :core:sourcesJar :core:javadocJar -PprebuiltNativesDir=prebuilt-natives
+        run: ./gradlew :mod:verifyUniversalJar :mod:sourcesJar :mod:javadocJar :core:sourcesJar :core:javadocJar -PprebuiltNativesDir=prebuilt-natives
 
-      - name: Verify publishing configuration
+      - name: Publish to Modrinth and CurseForge
         if: github.event_name == 'push'
         env:
-          MODRINTH_PROJECT_ID: ${{ vars.MODRINTH_PROJECT_ID }}
           MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
-          CURSEFORGE_PROJECT_ID: ${{ vars.CURSEFORGE_PROJECT_ID }}
           CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+        run: ./gradlew :mod:modrinth :mod:publishCurseForge -PprebuiltNativesDir=prebuilt-natives
+
+      - name: Publish GitHub release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
-          test -n "${MODRINTH_PROJECT_ID}" || { echo "Missing repository variable MODRINTH_PROJECT_ID" >&2; exit 1; }
-          test -n "${MODRINTH_TOKEN}" || { echo "Missing repository secret MODRINTH_TOKEN" >&2; exit 1; }
-          test -n "${CURSEFORGE_PROJECT_ID}" || { echo "Missing repository variable CURSEFORGE_PROJECT_ID" >&2; exit 1; }
-          test -n "${CURSEFORGE_TOKEN}" || { echo "Missing repository secret CURSEFORGE_TOKEN" >&2; exit 1; }
-
-      - name: Publish release
-        if: github.event_name == 'push'
-        uses: Kira-NT/mc-publish@v3.3
-        with:
-          version: ${{ steps.release_metadata.outputs.version }}
-          version-type: ${{ steps.release_metadata.outputs.version_type }}
-          loaders: |
-            fabric
-            forge
-            neoforge
-
-          changelog-file: ${{ steps.release_metadata.outputs.changelog_file }}
-          github-prerelease: ${{ steps.release_metadata.outputs.version_type != 'release' }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          github-files: |
-            mod/build/libs/*-universal.jar
-            core/build/libs/*-sources.jar
-            core/build/libs/*-javadoc.jar
-
-          modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
-          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
-          modrinth-files: mod/build/libs/*-universal.jar
-
-          curseforge-id: ${{ vars.CURSEFORGE_PROJECT_ID }}
-          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
-          curseforge-files: mod/build/libs/*-universal.jar
+          prerelease="$(sed -n 's/^github_prerelease=//p' build/release/outputs.properties)"
+          gh release create "${GITHUB_REF_NAME}" \
+            --title "${GITHUB_REF_NAME}" \
+            --notes-file build/release/changelog.md \
+            --prerelease="${prerelease}" \
+            mod/build/libs/*-universal.jar mod/build/libs/*-sources.jar mod/build/libs/*-javadoc.jar \
+            core/build/libs/*-sources.jar core/build/libs/*-javadoc.jar
 
   publish:
     name: Publish to Maven Central

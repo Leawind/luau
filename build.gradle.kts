@@ -3,10 +3,10 @@ plugins {
 }
 
 /**
- * The release workflow reads three things from this file: the version to publish, whether it is a
- * release or a beta, and the changelog entry that goes with it. Doing it here instead of in the
- * workflow keeps the shell in the workflow to a single line, and the same task can be run locally
- * to see exactly what a release would publish.
+ * The release workflow reads four things from this file: the version to publish, whether it is a
+ * release or a beta, whether GitHub marks that release as a prerelease, and the changelog entry that
+ * goes with it. Doing it here instead of in the workflow keeps the shell in the workflow to a single
+ * line, and the same task can be run locally to see exactly what a release would publish.
  */
 val releaseMetadata = layout.buildDirectory.dir("release")
 
@@ -46,6 +46,7 @@ val writeReleaseMetadata by tasks.registering {
             """
             |version=$artifactVersion
             |version_type=$releaseType
+            |github_prerelease=${releaseType != "release"}
             |changelog_file=${changelogOutput.absolutePath.replace('\\', '/')}
             |""".trimMargin(),
         )

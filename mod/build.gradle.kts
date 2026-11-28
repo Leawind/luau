@@ -1,8 +1,10 @@
+import java.util.Properties
 import java.util.zip.ZipFile
 import org.gradle.api.file.DuplicatesStrategy
 
 plugins {
     `java-library`
+    id("com.modrinth.minotaur") version "2.10.0"
 }
 
 // The mod is the library's packaging and is released from the same tag, so it takes the
@@ -236,6 +238,89 @@ val verifyUniversalJar by tasks.registering {
             }
         }
     }
+}
+
+/**
+ * What a release publishes, as `:writeReleaseMetadata` writes it: the release type and the changelog
+ * entry of this version. Both publishing tasks read it while they run, so the values are never a
+ * copy taken at configuration time.
+ */
+val writeReleaseMetadata = rootProject.tasks.named("writeReleaseMetadata")
+val releaseMetadataDirectory = rootProject.layout.buildDirectory.dir("release")
+val releaseOutputsText = providers
+    .fileContents(releaseMetadataDirectory.map { it.file("outputs.properties") })
+    .asText
+val releaseChangelogText = providers
+    .fileContents(releaseMetadataDirectory.map { it.file("changelog.md") })
+    .asText
+
+/** Reads one entry of the release metadata file at the moment the value is asked for. */
+fun releaseMetadataValue(name: String) = releaseOutputsText.map { text ->
+    val entries = Properties().apply { load(text.reader()) }
+    checkNotNull(entries.getProperty(name)) {
+        "build/release/outputs.properties does not define $name, although :writeReleaseMetadata " +
+            "writes that entry."
+    }
+}
+
+val releaseType = releaseMetadataValue("version_type")
+
+/** The Minecraft versions the release supports, from `mod.minecraftVersions`. */
+val minecraftVersions = providers.gradleProperty("mod.minecraftVersions").get()
+    .split(',')
+    .map { it.trim() }
+    .filter { it.isNotEmpty() }
+require(minecraftVersions.isNotEmpty()) {
+    "mod.minecraftVersions in gradle.properties is empty, so there is no Minecraft version to publish."
+}
+
+/** Prints the upload request instead of sending it, for checking what a release would publish. */
+val publishDebugMode = providers.gradleProperty("publishDebugMode")
+    .map { it.toBoolean() }
+    .orElse(false)
+
+/** Fails a publishing task with a message that names the token it needs, before it uploads. */
+fun Task.requireToken(variable: String) {
+    val token = providers.environmentVariable(variable)
+    doFirst {
+        require(!token.orNull.isNullOrBlank()) {
+            "$name needs an API token: set the $variable environment variable to one."
+        }
+    }
+}
+
+modrinth {
+    // Read while the task runs, so a build that does not publish needs no token.
+    token.set(providers.environmentVariable("MODRINTH_TOKEN"))
+    projectId.set(providers.gradleProperty("mod.modrinthProjectId"))
+    versionNumber.set(version.toString())
+    versionName.set(version.toString())
+    versionType.set(releaseType)
+    changelog.set(releaseChangelogText)
+    uploadFile.set(universalJar)
+    // The attached file types are explicit, so what the API receives does not depend on the names
+    // the files happen to have.
+    additionalFiles {
+        sourcesJar(sourcesJar)
+        javadocJar(javadocJar)
+    }
+    gameVersions.addAll(minecraftVersions)
+    loaders.addAll("fabric", "forge", "neoforge")
+    // Neither Loom nor ForgeGradle is applied here, so the two lists above are the whole answer.
+    detectLoaders.set(false)
+    // Modrinth maps client_or_server_prefers_both to client_side=optional and server_side=optional,
+    // which is what a library the dependent mod needs on either side is; client_and_server would
+    // demand the library on both sides.
+    environment.set("client_or_server_prefers_both")
+    debugMode.set(publishDebugMode)
+}
+
+tasks.named("modrinth") {
+    // The attached files go through the explicit DSL, which the plugin does not turn into task
+    // dependencies, and the metadata file has to be written before the request is built. Nothing is
+    // uploaded before the packaged JAR has been verified.
+    dependsOn(writeReleaseMetadata, sourcesJar, javadocJar, verifyUniversalJar)
+    requireToken("MODRINTH_TOKEN")
 }
 
 // The core module resolves the prebuilt natives directory; its presence decides whether this

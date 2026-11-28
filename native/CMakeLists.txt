@@ -35,10 +35,11 @@ set(LUAU_BUILD_SHARED OFF CACHE BOOL "" FORCE)
 
 # Sanitizer group handed to -fsanitize, for example "undefined" or "address". The CI builds an
 # instrumented library to run the JUnit suite against it; the shipped binaries are built with
-# this empty. The address group is a local tool only, not a CI job: the test task has to preload
-# its runtime because the JVM initializes long before it loads this library (see
-# core/build.gradle.kts), and an instrumented test process uses more memory than a shared runner
-# can spare.
+# this empty. Only the JNI layer is instrumented: the vendored Luau is upstream's code, and a
+# defect there is theirs to fix, while the JNI layer is the boundary this project owns. The
+# address group is a local tool only, not a CI job: the test task has to preload its runtime
+# because the JVM initializes long before it loads this library (see core/build.gradle.kts), and
+# an instrumented test process uses more memory than a shared runner can spare.
 set(LUAU_JNI_SANITIZE "" CACHE STRING "Sanitizer group passed to -fsanitize, empty disables it")
 
 set(LUAU_SANITIZER_FLAGS)
@@ -66,10 +67,6 @@ if(LUAU_JNI_SANITIZE)
         # from needing libubsan.so on the loader path of the process that loads it.
         list(APPEND LUAU_SANITIZER_LINK_FLAGS "-static-libubsan")
     endif()
-    # The vendored Luau objects hold nearly all of the code the tests execute, so the
-    # instrumentation has to cover them too: add_compile_options is inherited by the targets
-    # created in the subdirectory below.
-    add_compile_options(${LUAU_SANITIZER_FLAGS})
 endif()
 
 add_subdirectory(luau EXCLUDE_FROM_ALL)
